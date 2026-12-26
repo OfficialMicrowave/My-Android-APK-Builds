@@ -66,12 +66,12 @@ jobs:
               raise SystemExit(f"Expected Kotlin source not found: {p}")
           s = p.read_text(encoding="utf-8")
           replacements = [
-              ("private var theme by mutableIntStateOf(0)", "private var selectedTheme by mutableIntStateOf(0)"),
-              ("theme = app.prefs.getInt(\\"theme\\", 0)", "selectedTheme = app.prefs.getInt(\\"theme\\", 0)"),
-              ("remember(baseConfiguration, theme)", "remember(baseConfiguration, selectedTheme)"),
-              ("if (theme == 0)", "if (selectedTheme == 0)"),
-              ("if (theme == 2)", "if (selectedTheme == 2)"),
-              ("FilterChip(theme == i, { theme = i;", "FilterChip(selectedTheme == i, { selectedTheme = i;"),
+              ('private var theme by mutableIntStateOf(0)', 'private var selectedTheme by mutableIntStateOf(0)'),
+              ('theme = app.prefs.getInt("theme", 0)', 'selectedTheme = app.prefs.getInt("theme", 0)'),
+              ('remember(baseConfiguration, theme)', 'remember(baseConfiguration, selectedTheme)'),
+              ('if (theme == 0)', 'if (selectedTheme == 0)'),
+              ('if (theme == 2)', 'if (selectedTheme == 2)'),
+              ('FilterChip(theme == i, { theme = i;', 'FilterChip(selectedTheme == i, { selectedTheme = i;'),
           ]
           for old, new in replacements:
               count = s.count(old)
@@ -92,19 +92,19 @@ jobs:
               raise SystemExit(f"Expected Java source not found: {p}")
           s = p.read_text(encoding="utf-8")
           old = '            if (legacy != null && !legacy.isEmpty()) save(p, legacy);'
-          new = '''            if (legacy != null && !legacy.isEmpty()) {
+          new = """            if (legacy != null && !legacy.isEmpty()) {
                       try {
                           save(p, legacy);
                       } catch (Exception e) {
                           android.util.Log.w("Secrets", "Could not migrate legacy API key; keeping the existing value for retry.", e);
                       }
-                  }'''
+                  }"""
           count = s.count(old)
           if count != 1:
               raise SystemExit(f"Expected exactly one legacy migration call, found {count}")
           s = s.replace(old, new, 1)
           p.write_text(s, encoding="utf-8")
-          print("Handled migration failure without discarding the legacy API key; migration can retry on next load.")
+          print("Handled migration failure; the legacy key remains available for a later retry.")
           PY
 
       - name: Run Java core tests
