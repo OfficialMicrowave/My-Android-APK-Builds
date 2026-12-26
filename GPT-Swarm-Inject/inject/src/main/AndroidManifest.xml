@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <queries>
         <package android:name="com.openai.chatgpt" />
-        <package android:name="swarm.app" />
+        <package android:name="swarm.inject.edition" />
     </queries>
     <application
         android:allowBackup="false"
@@ -12,9 +12,7 @@
         <meta-data android:name="xposeddescription" android:value="Плавающая кнопка GPT Swarm в ChatGPT. Требуется Vector/Vector-SR и включённый scope ChatGPT." />
         <meta-data android:name="xposedminversion" android:value="54" />
         <meta-data android:name="xposedscope" android:resource="@array/xposedscope" />
-        <activity
-            android:name=".ModuleActivity"
-            android:exported="true">
+        <activity android:name=".ModuleActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

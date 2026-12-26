@@ -12,10 +12,12 @@ app_gradle = root / 'app/build.gradle'
 g = app_gradle.read_text()
 g = re.sub(r'versionCode\s+\d+;\s*versionName\s+"[^"]+"',
            'versionCode 12; versionName "0.5.7-inject"', g, count=1)
+g = g.replace('applicationId "swarm.app"', 'applicationId "swarm.inject.edition"')
+if 'applicationId "swarm.inject.edition"' not in g:
+    raise SystemExit('Could not set isolated Inject Edition applicationId')
 app_gradle.write_text(g)
 main = root / 'app/src/main/kotlin/swarm/app/MainActivity.kt'
 s = main.read_text()
-# Activity already defines setTheme(int); rename the Compose state property to avoid a JVM setter collision.
 s = s.replace('private var theme by mutableIntStateOf(0)', 'private var themeMode by mutableIntStateOf(0)')
 s = s.replace('theme = app.prefs.getInt("theme", 0)', 'themeMode = app.prefs.getInt("theme", 0)')
 s = s.replace('remember(baseConfiguration, theme)', 'remember(baseConfiguration, themeMode)')
@@ -60,4 +62,4 @@ if old in s:
     secrets.write_text(s.replace(old, new))
 elif 'Не удалось перенести старый API-ключ в Android Keystore' not in s:
     raise SystemExit('Cannot patch Secrets.java migration safely: expected line not found')
-print('Companion patch applied; theme collision and legacy-key migration compile issue fixed')
+print('Inject Edition is isolated under swarm.inject.edition')

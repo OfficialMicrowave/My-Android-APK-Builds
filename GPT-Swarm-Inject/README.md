@@ -15,8 +15,10 @@
 1. Установить `GPT-Swarm-Inject-Module.apk`.
 2. В Vector Manager включить модуль GPT Swarm Inject.
 3. В Scope выбрать только `ChatGPT (com.openai.chatgpt)`.
-4. Установить `GPT-Swarm-Inject-Edition.apk` — это отдельная сборка GPT Swarm с поддержкой приёма новой задачи через явный Intent-флаг.
+4. Установить `GPT-Swarm-Inject-Edition.apk`. Она ставится рядом с обычным GPT Swarm и не заменяет его.
 5. Перезапустить ChatGPT.
+
+Отдельная версия использует package ID `swarm.inject.edition`; её данные и настройки не переносятся из старого GPT Swarm.
 
 Если кнопка не появилась, сначала проверить, что Vector активен, модуль включён, ChatGPT выбран в Scope, а после установки был перезапущен процесс ChatGPT.
 

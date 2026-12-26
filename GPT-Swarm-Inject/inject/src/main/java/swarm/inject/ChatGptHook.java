@@ -25,7 +25,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 public final class ChatGptHook implements IXposedHookLoadPackage {
     private static final String CHATGPT = "com.openai.chatgpt";
-    private static final String SWARM = "swarm.app";
+    private static final String SWARM = "swarm.inject.edition";
     private static final WeakHashMap<Activity, WeakReference<View>> BUTTONS = new WeakHashMap<>();
 
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
