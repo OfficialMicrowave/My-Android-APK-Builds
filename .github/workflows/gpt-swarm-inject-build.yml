@@ -45,11 +45,23 @@ jobs:
           main = Path('build-src/app/src/main/kotlin/swarm/app/MainActivity.kt').read_text()
           assert 'swarm_new_task' in main
           assert 'private var themeMode' in main
+          assert 'private var theme by' not in main
           print('Inject metadata and companion intent: OK')
           PY
       - name: Build both APKs
         working-directory: build-src
-        run: ./gradlew :app:assembleDebug :inject:assembleDebug --stacktrace
+        run: |
+          set +e
+          ./gradlew :app:assembleDebug :inject:assembleDebug --continue --stacktrace 2>&1 | tee ../gradle-build.log
+          status=${PIPESTATUS[0]}
+          exit "$status"
+      - name: Upload Gradle diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPT-Swarm-Inject-build-log
+          path: gradle-build.log
+          if-no-files-found: warn
       - name: Prepare named APKs and checksums
         run: |
           mkdir -p dist
