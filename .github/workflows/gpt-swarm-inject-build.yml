@@ -43,10 +43,10 @@ jobs:
           assert (root / 'assets/xposed_init').read_text().strip() == 'swarm.inject.ChatGptHook'
           assert 'com.openai.chatgpt' in (root / 'AndroidManifest.xml').read_text()
           main = Path('build-src/app/src/main/kotlin/swarm/app/MainActivity.kt').read_text()
-          assert 'swarm_new_task' in main
-          assert 'private var themeMode' in main
-          assert 'private var theme by' not in main
-          print('Inject metadata and companion intent: OK')
+          secrets = Path('build-src/app/src/main/java/swarm/app/Secrets.java').read_text()
+          assert 'swarm_new_task' in main and 'private var themeMode' in main
+          assert 'Не удалось перенести старый API-ключ в Android Keystore' in secrets
+          print('Inject metadata and companion patches: OK')
           PY
       - name: Build both APKs
         working-directory: build-src

@@ -48,4 +48,16 @@ if old in s:
 elif 'swarm_new_task' not in s:
     raise SystemExit('Cannot patch MainActivity.receive() safely: expected block not found')
 main.write_text(s)
-print('Companion patch applied; compile SDK 37.1 retained; theme state collision fixed')
+
+secrets = root / 'app/src/main/java/swarm/app/Secrets.java'
+s = secrets.read_text()
+old = '            if (legacy != null && !legacy.isEmpty()) save(p, legacy);'
+new = '''            if (legacy != null && !legacy.isEmpty()) {
+                try { save(p, legacy); }
+                catch (Exception e) { android.util.Log.w("GPTSwarm", "Не удалось перенести старый API-ключ в Android Keystore; повторим при следующем запуске", e); }
+            }'''
+if old in s:
+    secrets.write_text(s.replace(old, new))
+elif 'Не удалось перенести старый API-ключ в Android Keystore' not in s:
+    raise SystemExit('Cannot patch Secrets.java migration safely: expected line not found')
+print('Companion patch applied; theme collision and legacy-key migration compile issue fixed')
