@@ -1,0 +1,72 @@
+name: GPT Swarm Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'source.zip'
+      - '.github/workflows/gpt-swarm-build.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpt-swarm-android-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test and build GPT Swarm
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;36.0.0"
+
+      - name: Extract project archive
+        shell: bash
+        run: |
+          test -f source.zip || { echo "::error::source.zip is missing"; exit 1; }
+          mkdir -p source
+          unzip -q source.zip -d source
+          GRADLEW="$(find source -type f -name gradlew -print -quit)"
+          test -n "$GRADLEW" || { echo "::error::No Gradle wrapper found in source.zip"; exit 1; }
+          echo "BUILD_DIR=$(dirname "$GRADLEW")" >> "$GITHUB_ENV"
+          chmod +x "$GRADLEW"
+
+      - name: Run Java core tests
+        working-directory: source
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/swarm-tests"
+          find . -path '*/src/main/java/swarm/core/*.java' -print0 | xargs -0 javac -Xlint:all -encoding UTF-8 -d "$RUNNER_TEMP/swarm-tests"
+          find . -path '*/test/*.java' -print0 | xargs -0 javac -Xlint:all -encoding UTF-8 -cp "$RUNNER_TEMP/swarm-tests" -d "$RUNNER_TEMP/swarm-tests"
+          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/swarm-tests" SwarmTest
+          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/swarm-tests" CoordinatorTest
+
+      - name: Build debug APK
+        working-directory: ${{ env.BUILD_DIR }}
+        run: ./gradlew --no-daemon :app:assembleDebug --stacktrace
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPT-Swarm-debug-${{ github.run_number }}
+          path: ${{ env.BUILD_DIR }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
