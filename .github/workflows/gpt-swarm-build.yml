@@ -107,6 +107,111 @@ jobs:
           print("Handled migration failure; the legacy key remains available for a later retry.")
           PY
 
+      - name: Add startup crash report capture
+        shell: bash
+        run: |
+          mkdir -p source/app/src/main/java/swarm/app
+          cat > source/app/src/main/java/swarm/app/CrashReporter.java <<'JAVA'
+          package swarm.app;
+
+          import android.content.ContentValues;
+          import android.content.Context;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
+          import java.io.PrintWriter;
+          import java.io.StringWriter;
+          import java.nio.charset.StandardCharsets;
+          import java.text.SimpleDateFormat;
+          import java.util.Date;
+          import java.util.Locale;
+
+          /** Persists uncaught Java/Kotlin crashes for diagnosis without ADB. */
+          public final class CrashReporter {
+              private CrashReporter() {}
+
+              public static void install(Context context) {
+                  final Context app = context.getApplicationContext();
+                  final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+                  Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+                      try { save(app, thread, error); } catch (Throwable ignored) { }
+                      if (previous != null) previous.uncaughtException(thread, error);
+                      else {
+                          error.printStackTrace();
+                          android.os.Process.killProcess(android.os.Process.myPid());
+                          System.exit(10);
+                      }
+                  });
+              }
+
+              private static void save(Context context, Thread thread, Throwable error) throws Exception {
+                  String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
+                  StringWriter trace = new StringWriter();
+                  error.printStackTrace(new PrintWriter(trace));
+                  StringBuilder report = new StringBuilder(4096);
+                  report.append("GPT Swarm crash report\n")
+                          .append("Time: ").append(new Date()).append("\n")
+                          .append("Thread: ").append(thread.getName()).append(" (id=").append(thread.getId()).append(")\n")
+                          .append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append("\n")
+                          .append("Android: ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n")
+                          .append("Fingerprint: ").append(Build.FINGERPRINT).append("\n");
+                  try {
+                      android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+                      report.append("App: ").append(context.getPackageName()).append(" ").append(info.versionName)
+                              .append(" (code ").append(info.getLongVersionCode()).append(")\n");
+                  } catch (Throwable ignored) { }
+                  report.append("\n--- STACK TRACE ---\n").append(trace);
+                  byte[] bytes = report.toString().getBytes(StandardCharsets.UTF_8);
+
+                  // User-visible Downloads/GPT Swarm; MediaStore does not require storage permission.
+                  try {
+                      ContentValues values = new ContentValues();
+                      values.put(MediaStore.MediaColumns.DISPLAY_NAME, "GPT-Swarm-crash-" + stamp + ".txt");
+                      values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                      values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/GPT Swarm");
+                      values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                      Uri uri = context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                      if (uri != null) {
+                          try (OutputStream out = context.getContentResolver().openOutputStream(uri)) {
+                              if (out == null) throw new IllegalStateException("Cannot open crash report output");
+                              out.write(bytes);
+                              out.flush();
+                          }
+                          ContentValues done = new ContentValues();
+                          done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                          context.getContentResolver().update(uri, done, null, null);
+                          return;
+                      }
+                  } catch (Throwable ignored) { }
+
+                  File dir = new File(context.getFilesDir(), "crash-reports");
+                  if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("Cannot create crash report directory");
+                  try (FileOutputStream out = new FileOutputStream(new File(dir, "latest-crash.txt"))) {
+                      out.write(bytes);
+                      out.flush();
+                      out.getFD().sync();
+                  }
+              }
+          }
+          JAVA
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("source/app/src/main/java/swarm/app/SwarmApp.java")
+          if not p.is_file():
+              raise SystemExit(f"Expected application class not found: {p}")
+          s = p.read_text(encoding="utf-8")
+          old = '        super.onCreate();\n        prefs = getSharedPreferences("s", 0);'
+          new = '        super.onCreate();\n        CrashReporter.install(this);\n        prefs = getSharedPreferences("s", 0);'
+          if s.count(old) != 1:
+              raise SystemExit(f"Expected exactly one SwarmApp startup insertion point, found {s.count(old)}")
+          p.write_text(s.replace(old, new, 1), encoding="utf-8")
+          print("Installed startup crash report capture")
+          PY
+
       - name: Run Java core tests
         working-directory: source
         shell: bash
