@@ -67,7 +67,7 @@ jobs:
           s = p.read_text(encoding="utf-8")
           replacements = [
               ("private var theme by mutableIntStateOf(0)", "private var selectedTheme by mutableIntStateOf(0)"),
-              ("theme = app.prefs.getInt(\"theme\", 0)", "selectedTheme = app.prefs.getInt(\"theme\", 0)"),
+              ("theme = app.prefs.getInt(\\"theme\\", 0)", "selectedTheme = app.prefs.getInt(\\"theme\\", 0)"),
               ("remember(baseConfiguration, theme)", "remember(baseConfiguration, selectedTheme)"),
               ("if (theme == 0)", "if (selectedTheme == 0)"),
               ("if (theme == 2)", "if (selectedTheme == 2)"),
@@ -80,6 +80,31 @@ jobs:
               s = s.replace(old, new, 1)
           p.write_text(s, encoding="utf-8")
           print("Renamed Compose state property theme -> selectedTheme; preference key remains 'theme'.")
+          PY
+
+      - name: Fix legacy secret migration checked exception
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("source/app/src/main/java/swarm/app/Secrets.java")
+          if not p.is_file():
+              raise SystemExit(f"Expected Java source not found: {p}")
+          s = p.read_text(encoding="utf-8")
+          old = '            if (legacy != null && !legacy.isEmpty()) save(p, legacy);'
+          new = '''            if (legacy != null && !legacy.isEmpty()) {
+                      try {
+                          save(p, legacy);
+                      } catch (Exception e) {
+                          android.util.Log.w("Secrets", "Could not migrate legacy API key; keeping the existing value for retry.", e);
+                      }
+                  }'''
+          count = s.count(old)
+          if count != 1:
+              raise SystemExit(f"Expected exactly one legacy migration call, found {count}")
+          s = s.replace(old, new, 1)
+          p.write_text(s, encoding="utf-8")
+          print("Handled migration failure without discarding the legacy API key; migration can retry on next load.")
           PY
 
       - name: Run Java core tests
