@@ -21,8 +21,8 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: ''
-      - name: Install Android 37 preview platform
-        run: sdkmanager --channel=3 "platforms;android-37-ext1" "build-tools;36.0.0"
+      - name: Install stable Android SDK platform
+        run: sdkmanager "platforms;android-35" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
       - name: Prepare Inject Edition source
         run: |
@@ -43,6 +43,7 @@ jobs:
           assert (root / 'assets/xposed_init').read_text().strip() == 'swarm.inject.ChatGptHook'
           assert 'com.openai.chatgpt' in (root / 'AndroidManifest.xml').read_text()
           assert 'swarm_new_task' in Path('build-src/app/src/main/kotlin/swarm/app/MainActivity.kt').read_text()
+          assert 'compileSdk 35' in Path('build-src/app/build.gradle').read_text()
           print('Inject metadata and companion intent: OK')
           PY
       - name: Build both APKs

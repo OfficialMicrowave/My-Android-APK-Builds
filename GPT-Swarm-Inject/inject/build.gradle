@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace "swarm.inject"
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
+    compileSdk 35
     defaultConfig {
         applicationId "swarm.inject"
         minSdk 31

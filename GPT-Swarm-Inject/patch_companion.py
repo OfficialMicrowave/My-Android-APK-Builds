@@ -10,6 +10,8 @@ if 'include ":inject"' not in s:
 settings.write_text(s)
 app_gradle = root / 'app/build.gradle'
 g = app_gradle.read_text()
+g = re.sub(r'compileSdk\s*\{\s*version\s*=\s*release\(37\)\s*\{\s*minorApiLevel\s*=\s*1\s*\}\s*\}',
+           'compileSdk 35', g, count=1)
 g = re.sub(r'versionCode\s+\d+;\s*versionName\s+"[^"]+"',
            'versionCode 12; versionName "0.5.7-inject"', g, count=1)
 app_gradle.write_text(g)
@@ -40,4 +42,4 @@ elif 'swarm_new_task' not in s:
     raise SystemExit('Cannot patch MainActivity.receive() safely: expected block not found')
 else:
     print('MainActivity already patched; leaving unchanged')
-print('Companion patch applied')
+print('Companion patch applied; compile SDK set to 35')
