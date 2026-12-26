@@ -1,0 +1,60 @@
+name: GPT Swarm Inject Android builds
+
+on:
+  push:
+    paths:
+      - 'GPT-Swarm-Inject/**'
+      - '.github/workflows/gpt-swarm-inject-build.yml'
+      - 'GPT-Swarm-Android-v5.6.zip'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK platform
+        run: sdkmanager "platforms;android-37-ext1" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Inject Edition source
+        run: |
+          mkdir -p build-src
+          unzip -q GPT-Swarm-Android-v5.6.zip -d build-src
+          python3 GPT-Swarm-Inject/patch_companion.py build-src
+          cp -R GPT-Swarm-Inject/inject build-src/inject
+          chmod +x build-src/gradlew
+      - name: Validate module metadata and source
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          root = Path('build-src/inject/src/main')
+          ET.parse(root / 'AndroidManifest.xml')
+          ET.parse(root / 'res/values/arrays.xml')
+          ET.parse(root / 'res/values/strings.xml')
+          assert (root / 'assets/xposed_init').read_text().strip() == 'swarm.inject.ChatGptHook'
+          assert 'com.openai.chatgpt' in (root / 'AndroidManifest.xml').read_text()
+          assert 'swarm_new_task' in Path('build-src/app/src/main/kotlin/swarm/app/MainActivity.kt').read_text()
+          print('Inject metadata and companion intent: OK')
+          PY
+      - name: Build both APKs
+        working-directory: build-src
+        run: ./gradlew :app:assembleDebug :inject:assembleDebug --stacktrace
+      - name: Prepare named APKs and checksums
+        run: |
+          mkdir -p dist
+          cp build-src/app/build/outputs/apk/debug/app-debug.apk dist/GPT-Swarm-Inject-Edition.apk
+          cp build-src/inject/build/outputs/apk/debug/inject-debug.apk dist/GPT-Swarm-Inject-Module.apk
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          unzip -tq dist/GPT-Swarm-Inject-Edition.apk
+          unzip -tq dist/GPT-Swarm-Inject-Module.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GPT-Swarm-Inject-v0.1.0
+          path: dist/*
+          if-no-files-found: error
