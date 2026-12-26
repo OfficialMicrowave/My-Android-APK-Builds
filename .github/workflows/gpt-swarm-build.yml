@@ -56,6 +56,32 @@ jobs:
           echo "BUILD_DIR=$(dirname "$GRADLEW")" >> "$GITHUB_ENV"
           chmod +x "$GRADLEW"
 
+      - name: Fix Kotlin Activity theme property collision
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("source/app/src/main/kotlin/swarm/app/MainActivity.kt")
+          if not p.is_file():
+              raise SystemExit(f"Expected Kotlin source not found: {p}")
+          s = p.read_text(encoding="utf-8")
+          replacements = [
+              ("private var theme by mutableIntStateOf(0)", "private var selectedTheme by mutableIntStateOf(0)"),
+              ("theme = app.prefs.getInt(\"theme\", 0)", "selectedTheme = app.prefs.getInt(\"theme\", 0)"),
+              ("remember(baseConfiguration, theme)", "remember(baseConfiguration, selectedTheme)"),
+              ("if (theme == 0)", "if (selectedTheme == 0)"),
+              ("if (theme == 2)", "if (selectedTheme == 2)"),
+              ("FilterChip(theme == i, { theme = i;", "FilterChip(selectedTheme == i, { selectedTheme = i;"),
+          ]
+          for old, new in replacements:
+              count = s.count(old)
+              if count != 1:
+                  raise SystemExit(f"Expected exactly one occurrence of {old!r}, found {count}")
+              s = s.replace(old, new, 1)
+          p.write_text(s, encoding="utf-8")
+          print("Renamed Compose state property theme -> selectedTheme; preference key remains 'theme'.")
+          PY
+
       - name: Run Java core tests
         working-directory: source
         shell: bash
