@@ -1,235 +1,103 @@
-name: GPT Swarm Android APK
+name: GPT Swarm LSPosed Android APK
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'source.zip'
-      - 'GPT-Swarm-Android-v5.6.zip'
+      - 'GPT-Swarm-LSPosed/**'
       - '.github/workflows/gpt-swarm-build.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: gpt-swarm-android-build
+  group: gpt-swarm-lsposed-build
   cancel-in-progress: true
 
 jobs:
   build:
-    name: Test and build GPT Swarm
+    name: Test, build and verify LSPosed APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
-
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v6
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+      - name: Set up Android SDK 35
+        uses: android-actions/setup-android@v3
 
       - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platform-tools" "platforms;android-37.1" "build-tools;36.0.0"
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager 'platform-tools' 'platforms;android-35' 'build-tools;35.0.0'
 
-      - name: Extract project archive
-        shell: bash
-        run: |
-          test -f source.zip || test -f GPT-Swarm-Android-v5.6.zip || { echo "::error::No project archive found"; exit 1; }
-          ARCHIVE=source.zip
-          if ! unzip -Z1 "$ARCHIVE" 2>/dev/null | grep -qE '(^|/)app/src/main/java/swarm/core/[^/]+\.java$'; then
-            ARCHIVE=GPT-Swarm-Android-v5.6.zip
-          fi
-          test -f "$ARCHIVE" || { echo "::error::GPT Swarm source archive not found (source.zip is not a GPT Swarm project)"; exit 1; }
-          echo "Using project archive: $ARCHIVE"
-          mkdir -p source
-          unzip -q "$ARCHIVE" -d source
-          GRADLEW="$(find source -type f -name gradlew -print -quit)"
-          test -n "$GRADLEW" || { echo "::error::No Gradle wrapper found in $ARCHIVE"; exit 1; }
-          echo "BUILD_DIR=$(dirname "$GRADLEW")" >> "$GITHUB_ENV"
-          chmod +x "$GRADLEW"
-
-      - name: Fix Kotlin Activity theme property collision
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("source/app/src/main/kotlin/swarm/app/MainActivity.kt")
-          if not p.is_file():
-              raise SystemExit(f"Expected Kotlin source not found: {p}")
-          s = p.read_text(encoding="utf-8")
-          replacements = [
-              ('private var theme by mutableIntStateOf(0)', 'private var selectedTheme by mutableIntStateOf(0)'),
-              ('theme = app.prefs.getInt("theme", 0)', 'selectedTheme = app.prefs.getInt("theme", 0)'),
-              ('remember(baseConfiguration, theme)', 'remember(baseConfiguration, selectedTheme)'),
-              ('if (theme == 0)', 'if (selectedTheme == 0)'),
-              ('if (theme == 2)', 'if (selectedTheme == 2)'),
-              ('FilterChip(theme == i, { theme = i;', 'FilterChip(selectedTheme == i, { selectedTheme = i;'),
-          ]
-          for old, new in replacements:
-              count = s.count(old)
-              if count != 1:
-                  raise SystemExit(f"Expected exactly one occurrence of {old!r}, found {count}")
-              s = s.replace(old, new, 1)
-          p.write_text(s, encoding="utf-8")
-          print("Renamed Compose state property theme -> selectedTheme; preference key remains 'theme'.")
-          PY
-
-      - name: Fix legacy secret migration checked exception
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("source/app/src/main/java/swarm/app/Secrets.java")
-          if not p.is_file():
-              raise SystemExit(f"Expected Java source not found: {p}")
-          s = p.read_text(encoding="utf-8")
-          old = '            if (legacy != null && !legacy.isEmpty()) save(p, legacy);'
-          new = """            if (legacy != null && !legacy.isEmpty()) {
-                      try {
-                          save(p, legacy);
-                      } catch (Exception e) {
-                          android.util.Log.w("Secrets", "Could not migrate legacy API key; keeping the existing value for retry.", e);
-                      }
-                  }"""
-          count = s.count(old)
-          if count != 1:
-              raise SystemExit(f"Expected exactly one legacy migration call, found {count}")
-          s = s.replace(old, new, 1)
-          p.write_text(s, encoding="utf-8")
-          print("Handled migration failure; the legacy key remains available for a later retry.")
-          PY
-
-      - name: Add startup crash report capture
-        shell: bash
-        run: |
-          mkdir -p source/app/src/main/java/swarm/app
-          cat > source/app/src/main/java/swarm/app/CrashReporter.java <<'JAVA'
-          package swarm.app;
-
-          import android.content.ContentValues;
-          import android.content.Context;
-          import android.net.Uri;
-          import android.os.Build;
-          import android.os.Environment;
-          import android.provider.MediaStore;
-          import java.io.File;
-          import java.io.FileOutputStream;
-          import java.io.OutputStream;
-          import java.io.PrintWriter;
-          import java.io.StringWriter;
-          import java.nio.charset.StandardCharsets;
-          import java.text.SimpleDateFormat;
-          import java.util.Date;
-          import java.util.Locale;
-
-          /** Persists uncaught Java/Kotlin crashes for diagnosis without ADB. */
-          public final class CrashReporter {
-              private CrashReporter() {}
-
-              public static void install(Context context) {
-                  final Context app = context.getApplicationContext();
-                  final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
-                  Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
-                      try { save(app, thread, error); } catch (Throwable ignored) { }
-                      if (previous != null) previous.uncaughtException(thread, error);
-                      else {
-                          error.printStackTrace();
-                          android.os.Process.killProcess(android.os.Process.myPid());
-                          System.exit(10);
-                      }
-                  });
-              }
-
-              private static void save(Context context, Thread thread, Throwable error) throws Exception {
-                  String stamp = new SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(new Date());
-                  StringWriter trace = new StringWriter();
-                  error.printStackTrace(new PrintWriter(trace));
-                  StringBuilder report = new StringBuilder(4096);
-                  report.append("GPT Swarm crash report\n")
-                          .append("Time: ").append(new Date()).append("\n")
-                          .append("Thread: ").append(thread.getName()).append(" (id=").append(thread.getId()).append(")\n")
-                          .append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append("\n")
-                          .append("Android: ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n")
-                          .append("Fingerprint: ").append(Build.FINGERPRINT).append("\n");
-                  try {
-                      android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
-                      report.append("App: ").append(context.getPackageName()).append(" ").append(info.versionName)
-                              .append(" (code ").append(info.getLongVersionCode()).append(")\n");
-                  } catch (Throwable ignored) { }
-                  report.append("\n--- STACK TRACE ---\n").append(trace);
-                  byte[] bytes = report.toString().getBytes(StandardCharsets.UTF_8);
-
-                  // User-visible Downloads/GPT Swarm; MediaStore does not require storage permission.
-                  try {
-                      ContentValues values = new ContentValues();
-                      values.put(MediaStore.MediaColumns.DISPLAY_NAME, "GPT-Swarm-crash-" + stamp + ".txt");
-                      values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
-                      values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/GPT Swarm");
-                      values.put(MediaStore.MediaColumns.IS_PENDING, 1);
-                      Uri uri = context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                      if (uri != null) {
-                          try (OutputStream out = context.getContentResolver().openOutputStream(uri)) {
-                              if (out == null) throw new IllegalStateException("Cannot open crash report output");
-                              out.write(bytes);
-                              out.flush();
-                          }
-                          ContentValues done = new ContentValues();
-                          done.put(MediaStore.MediaColumns.IS_PENDING, 0);
-                          context.getContentResolver().update(uri, done, null, null);
-                          return;
-                      }
-                  } catch (Throwable ignored) { }
-
-                  File dir = new File(context.getFilesDir(), "crash-reports");
-                  if (!dir.exists() && !dir.mkdirs()) throw new IllegalStateException("Cannot create crash report directory");
-                  try (FileOutputStream out = new FileOutputStream(new File(dir, "latest-crash.txt"))) {
-                      out.write(bytes);
-                      out.flush();
-                      out.getFD().sync();
-                  }
-              }
-          }
-          JAVA
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("source/app/src/main/java/swarm/app/SwarmApp.java")
-          if not p.is_file():
-              raise SystemExit(f"Expected application class not found: {p}")
-          s = p.read_text(encoding="utf-8")
-          old = '        super.onCreate();\n        prefs = getSharedPreferences("s", 0);'
-          new = '        super.onCreate();\n        CrashReporter.install(this);\n        prefs = getSharedPreferences("s", 0);'
-          if s.count(old) != 1:
-              raise SystemExit(f"Expected exactly one SwarmApp startup insertion point, found {s.count(old)}")
-          p.write_text(s.replace(old, new, 1), encoding="utf-8")
-          print("Installed startup crash report capture")
-          PY
-
-      - name: Run Java core tests
-        working-directory: source
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/swarm-tests"
-          find . -path '*/src/main/java/swarm/core/*.java' -print0 | xargs -0 javac -Xlint:all -encoding UTF-8 -d "$RUNNER_TEMP/swarm-tests"
-          find . -path '*/test/*.java' -print0 | xargs -0 javac -Xlint:all -encoding UTF-8 -cp "$RUNNER_TEMP/swarm-tests" -d "$RUNNER_TEMP/swarm-tests"
-          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/swarm-tests" SwarmTest
-          java -Dfile.encoding=UTF-8 -cp "$RUNNER_TEMP/swarm-tests" CoordinatorTest
-
-      - name: Build debug APK
-        working-directory: ${{ env.BUILD_DIR }}
-        run: ./gradlew --no-daemon :app:assembleDebug --stacktrace
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v7
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
         with:
-          name: GPT-Swarm-debug-${{ github.run_number }}
-          path: ${{ env.BUILD_DIR }}/app/build/outputs/apk/debug/*.apk
+          gradle-version: '8.9'
+
+      - name: Check source archive
+        run: |
+          test -s GPT-Swarm-LSPosed/source.tar.gz
+          mkdir -p "$RUNNER_TEMP/gpt-swarm-src"
+          tar -tzf GPT-Swarm-LSPosed/source.tar.gz | grep -q '^gpt-swarm-lsposed/app/build.gradle$'
+          tar -xzf GPT-Swarm-LSPosed/source.tar.gz -C "$RUNNER_TEMP/gpt-swarm-src"
+          test -f "$RUNNER_TEMP/gpt-swarm-src/gpt-swarm-lsposed/settings.gradle"
+          echo "PROJECT_DIR=$RUNNER_TEMP/gpt-swarm-src/gpt-swarm-lsposed" >> "$GITHUB_ENV"
+
+      - name: Run unit tests and assemble debug APK
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Verify APK structure, package and LSPosed declarations
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          python3 - "$APK" <<'PY'
+          import sys, zipfile
+          p = sys.argv[1]
+          with zipfile.ZipFile(p) as z:
+              bad = z.testzip()
+              assert bad is None, f"Corrupt ZIP member: {bad}"
+              names = z.namelist()
+              assert "AndroidManifest.xml" in names, "AndroidManifest.xml missing"
+              dex = [n for n in names if n.startswith("classes") and n.endswith(".dex")]
+              assert dex, "DEX files missing"
+              assert "assets/xposed_init" in names, "LSPosed xposed_init missing"
+              entry = z.read("assets/xposed_init").decode("utf-8").strip()
+              assert entry == "org.officialmicrowave.gptswarm.SwarmEntry", entry
+          print("ZIP integrity, manifest, DEX and xposed_init: OK")
+          PY
+          APKANALYZER="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          "$APKANALYZER" manifest application-id "$APK" | grep -Fx 'org.officialmicrowave.gptswarm'
+          "$APKANALYZER" manifest print "$APK" > "$RUNNER_TEMP/manifest.txt"
+          grep -q 'xposedmodule' "$RUNNER_TEMP/manifest.txt"
+          grep -q 'xposedminversion' "$RUNNER_TEMP/manifest.txt"
+          DEX_FILE="$(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\.dex$' | head -n1)"
+          unzip -p "$APK" "$DEX_FILE" | strings | grep -Fxq 'com.openai.chatgpt'
+          sha256sum "$APK" | tee "$RUNNER_TEMP/apk-sha256.txt"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+
+      - name: Upload verified debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPT-Swarm-LSPosed-0.5.1-alpha-debug
+          path: ${{ env.APK }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload SHA-256 record
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPT-Swarm-LSPosed-SHA256
+          path: ${{ runner.temp }}/apk-sha256.txt
           if-no-files-found: error
           retention-days: 14
