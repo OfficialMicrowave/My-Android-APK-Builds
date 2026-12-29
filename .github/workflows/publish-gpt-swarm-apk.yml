@@ -1,0 +1,44 @@
+name: Publish standalone GPT Swarm APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/publish-gpt-swarm-apk.yml'
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download verified APK artifact from successful build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -H 'Accept: application/vnd.github+json' \
+            /repos/OfficialMicrowave/My-Android-APK-Builds/actions/artifacts/18129611031/zip > artifact.zip
+          mkdir artifact
+          unzip -q artifact.zip -d artifact
+          APK="$(find artifact -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          mkdir -p dist
+          cp "$APK" dist/GPT-Swarm-LSPosed-0.5.1-alpha.apk
+          file dist/GPT-Swarm-LSPosed-0.5.1-alpha.apk
+          sha256sum dist/GPT-Swarm-LSPosed-0.5.1-alpha.apk
+      - name: Commit standalone APK
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/GPT-Swarm-LSPosed-0.5.1-alpha.apk
+          if git diff --cached --quiet; then
+            echo "APK already published"
+          else
+            git commit -m "build: publish standalone GPT Swarm LSPosed APK"
+            git push
+          fi
