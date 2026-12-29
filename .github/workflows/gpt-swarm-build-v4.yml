@@ -3,7 +3,7 @@ name: GPT Swarm LSPosed Android APK 0.6.0-alpha
 on:
   push:
     paths:
-      - 'GPT-Swarm-LSPosed/gpt-swarm-lsposed-source.tar.gz'
+      - 'GPT-Swarm-LSPosed/source.parts/**'
       - '.github/workflows/gpt-swarm-build-v4.yml'
   workflow_dispatch:
 
@@ -47,19 +47,29 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Extract source archive
+      - name: Reassemble and validate source archive
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/swarm-source"
-          tar -xzf "$GITHUB_WORKSPACE/GPT-Swarm-LSPosed/gpt-swarm-lsposed-source.tar.gz" -C "$RUNNER_TEMP/swarm-source"
+          cat "$GITHUB_WORKSPACE"/GPT-Swarm-LSPosed/source.parts/part-*.b64 | base64 --decode > "$RUNNER_TEMP/swarm-source/source.tar.xz"
+          echo "ce3dd4a6b8bf429dc57e4847d7a957b9cf2f17b662bc5276acd4818e669f0a8b  $RUNNER_TEMP/swarm-source/source.tar.xz" | sha256sum --check
+          xz --test "$RUNNER_TEMP/swarm-source/source.tar.xz"
+          xz --decompress --stdout "$RUNNER_TEMP/swarm-source/source.tar.xz" | tar --extract --file=- --directory="$RUNNER_TEMP/swarm-source"
           test -f "$RUNNER_TEMP/swarm-source/gpt-swarm-lsposed/app/build.gradle"
+          test -f "$RUNNER_TEMP/swarm-source/gpt-swarm-lsposed/app/src/main/java/org/officialmicrowave/gptswarm/ShizukuBridge.java"
           echo "PROJECT_DIR=$RUNNER_TEMP/swarm-source/gpt-swarm-lsposed" >> "$GITHUB_ENV"
+
+      - name: Run source integrity checks
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -euo pipefail
+          python3 tools/source_check.py
 
       - name: Run unit tests and assemble APK
         working-directory: ${{ env.PROJECT_DIR }}
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
 
-      - name: Verify APK, LSPosed and Shizuku entries
+      - name: Verify APK, LSPosed, Accessibility and Shizuku entries
         run: |
           set -euo pipefail
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
