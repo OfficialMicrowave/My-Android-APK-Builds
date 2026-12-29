@@ -79,6 +79,15 @@ jobs:
               s = s.replace(old, new, 1)
           p.write_text(s)
           print('Patched SwarmStore JSON compatibility')
+
+          parser = p.parent / 'CoordinatorParser.java'
+          parser_source = parser.read_text()
+          old_ids = 'private static final List<String> IDS = Arrays.asList(SwarmStore.IDS);'
+          new_ids = 'private static final List<String> IDS = Arrays.asList("analyst", "architect", "developer", "designer", "tester");'
+          if parser_source.count(old_ids) != 1:
+              raise SystemExit('CoordinatorParser Android dependency patch target not found exactly once')
+          parser.write_text(parser_source.replace(old_ids, new_ids, 1))
+          print('Decoupled CoordinatorParser from Android SwarmStore initialization')
           PY
 
       - name: Run source integrity checks
