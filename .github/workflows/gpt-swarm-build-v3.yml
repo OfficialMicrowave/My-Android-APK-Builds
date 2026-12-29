@@ -1,0 +1,128 @@
+name: GPT Swarm LSPosed Android APK (fixed parser init)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'GPT-Swarm-LSPosed/**'
+      - '.github/workflows/gpt-swarm-build-v3.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gpt-swarm-lsposed-build-v3
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test, build and verify LSPosed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract source and apply compatibility fixes
+        run: |
+          ARCHIVE='GPT-Swarm-LSPosed/gpt-swarm-lsposed-source.tar.gz'
+          test -s "$ARCHIVE"
+          mkdir -p "$RUNNER_TEMP/gpt-swarm-src"
+          tar -tzf "$ARCHIVE" | grep -q 'gpt-swarm-lsposed/app/build.gradle'
+          tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/gpt-swarm-src"
+          PROJECT_DIR="$RUNNER_TEMP/gpt-swarm-src/gpt-swarm-lsposed"
+          test -f "$PROJECT_DIR/settings.gradle"
+          python3 - "$PROJECT_DIR" <<'PY'
+          from pathlib import Path
+          import re, sys
+
+          root = Path(sys.argv[1])
+          store = root / 'app/src/main/java/org/officialmicrowave/gptswarm/SwarmStore.java'
+          s = store.read_text()
+          s, n = re.subn(r'\\n\\s*try\\s*\\{\\s*(put\\(s, "schema", 3\\);)', r'\\n            \\1', s, count=1)
+          if n != 1:
+              raise SystemExit('Could not remove redundant createPlan try wrapper')
+          s, n = re.subn(r'\\n\\s*\\} catch \\(JSONException ignored\\) \\{ \\}\\s*\\n(\\s*write\\(s\\);)', r'\\n\\1', s, count=1)
+          if n != 1:
+              raise SystemExit('Could not remove redundant createPlan JSONException catch')
+          old = 'private static void append(JSONArray array, Object value) { try { array.put(value); } catch (JSONException ignored) { } }'
+          new = 'private static void append(JSONArray array, Object value) { array.put(value); }'
+          if old not in s:
+              raise SystemExit('Could not locate redundant JSONArray.put catch')
+          store.write_text(s.replace(old, new, 1))
+
+          parser = root / 'app/src/main/java/org/officialmicrowave/gptswarm/CoordinatorParser.java'
+          p = parser.read_text()
+          old = 'private static final List<String> IDS = Arrays.asList(SwarmStore.IDS);'
+          new = 'private static final List<String> IDS = Arrays.asList("analyst", "architect", "developer", "designer", "tester");'
+          if old not in p:
+              raise SystemExit('Could not locate CoordinatorParser agent ID initializer')
+          parser.write_text(p.replace(old, new, 1))
+          print('Applied JSON compatibility fixes and decoupled parser tests from Android SwarmStore initialization.')
+          PY
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Run unit tests and assemble debug APK
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
+        working-directory: ${{ env.PROJECT_DIR }}
+
+      - name: Verify APK structure and LSPosed declarations
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          python3 - "$APK" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert z.testzip() is None, 'Corrupt APK ZIP'
+              names = z.namelist()
+              assert 'AndroidManifest.xml' in names, 'Manifest missing'
+              assert any(n.startswith('classes') and n.endswith('.dex') for n in names), 'DEX missing'
+              assert 'assets/xposed_init' in names, 'LSPosed entry missing'
+              entry = z.read('assets/xposed_init').decode().strip()
+              assert entry == 'org.officialmicrowave.gptswarm.SwarmEntry', entry
+          print('APK ZIP, manifest, DEX and LSPosed entry point: OK')
+          PY
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
+          grep -q 'org.officialmicrowave.gptswarm' "$RUNNER_TEMP/manifest.txt"
+          grep -q 'xposedmodule' "$RUNNER_TEMP/manifest.txt"
+          grep -q 'xposedminversion' "$RUNNER_TEMP/manifest.txt"
+          sha256sum "$APK" | tee "$RUNNER_TEMP/apk-sha256.txt"
+
+      - name: Upload verified debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPT-Swarm-LSPosed-0.5.1-alpha-debug
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload SHA-256 record
+        uses: actions/upload-artifact@v4
+        with:
+          name: GPT-Swarm-LSPosed-SHA256
+          path: ${{ runner.temp }}/apk-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
