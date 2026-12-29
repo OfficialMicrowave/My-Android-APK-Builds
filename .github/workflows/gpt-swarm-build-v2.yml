@@ -44,7 +44,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Check and extract source archive
+      - name: Check, extract and apply Java compatibility fixes
         run: |
           ARCHIVE='GPT-Swarm-LSPosed/gpt-swarm-lsposed-source.tar.gz'
           test -s "$ARCHIVE"
@@ -53,6 +53,24 @@ jobs:
           tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/gpt-swarm-src"
           PROJECT_DIR="$RUNNER_TEMP/gpt-swarm-src/gpt-swarm-lsposed"
           test -f "$PROJECT_DIR/settings.gradle"
+          python3 - "$PROJECT_DIR/app/src/main/java/org/officialmicrowave/gptswarm/SwarmStore.java" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          s = p.read_text()
+          s, n = re.subn(r'\n\s*try\s*\{\s*(put\(s, "schema", 3\);)', r'\n        \1', s, count=1)
+          if n != 1:
+              raise SystemExit("Could not locate createPlan JSONException wrapper")
+          s, n = re.subn(r'\n\s*\} catch \(JSONException ignored\) \{ \}\s*\n(\s*write\(s\);)', r'\n\1', s, count=1)
+          if n != 1:
+              raise SystemExit("Could not remove redundant createPlan JSONException catch")
+          old = 'private static void append(JSONArray array, Object value) { try { array.put(value); } catch (JSONException ignored) { } }'
+          new = 'private static void append(JSONArray array, Object value) { array.put(value); }'
+          if old not in s:
+              raise SystemExit("Could not locate redundant JSONArray.put catch")
+          s = s.replace(old, new, 1)
+          p.write_text(s)
+          print("Applied Android org.json checked-exception compatibility fixes")
+          PY
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Run unit tests and assemble debug APK
@@ -75,7 +93,7 @@ jobs:
               assert "assets/xposed_init" in names, "LSPosed entry point missing"
               entry = z.read("assets/xposed_init").decode().strip()
               assert entry == "org.officialmicrowave.gptswarm.SwarmEntry", entry
-          print("APK ZIP, manifest, DEX and LSPosed entry point: OK")
+          print("APK ZIP and LSPosed entry point: OK")
           PY
           APKANALYZER="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
           "$APKANALYZER" manifest application-id "$APK" | grep -Fx 'org.officialmicrowave.gptswarm'
