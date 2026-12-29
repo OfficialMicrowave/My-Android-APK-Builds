@@ -1,10 +1,10 @@
-name: GPT Swarm LSPosed Android APK 0.6.1-alpha
+name: GPT Swarm LSPosed Android APK 0.6.2-alpha
 
 on:
   push:
     paths:
       - 'GPT-Swarm-LSPosed/source.parts/**'
-      - '.github/workflows/gpt-swarm-build-v5.yml'
+      - '.github/workflows/gpt-swarm-build-v6.yml'
   workflow_dispatch:
 
 permissions:
@@ -12,7 +12,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: gpt-swarm-lsposed-build-v5
+  group: gpt-swarm-lsposed-build-v6
   cancel-in-progress: true
 
 jobs:
@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/swarm-source"
           cat "$GITHUB_WORKSPACE"/GPT-Swarm-LSPosed/source.parts/part-*.b64 | base64 --decode > "$RUNNER_TEMP/swarm-source/source.tar.xz"
-          echo "054755bac5ad6b9e9d6e8644ee68630383707a4ce0b6fb2cb801c0e58a72cc33  $RUNNER_TEMP/swarm-source/source.tar.xz" | sha256sum --check
+          echo "cb4ec7c41a954140d09ad446ebf46d1f59a30c840523d812a8ef9453394e2ac9  $RUNNER_TEMP/swarm-source/source.tar.xz" | sha256sum --check
           xz --test "$RUNNER_TEMP/swarm-source/source.tar.xz"
           xz --decompress --stdout "$RUNNER_TEMP/swarm-source/source.tar.xz" | tar --extract --file=- --directory="$RUNNER_TEMP/swarm-source"
           test -f "$RUNNER_TEMP/swarm-source/gpt-swarm-lsposed/app/build.gradle"
@@ -127,13 +127,13 @@ jobs:
           grep -q 'rikka.shizuku.ShizukuProvider' "$RUNNER_TEMP/swarm-manifest.txt"
           sha256sum "$APK" | tee "$RUNNER_TEMP/swarm-apk-sha256.txt"
           mkdir -p "$GITHUB_WORKSPACE/dist"
-          cp "$APK" "$GITHUB_WORKSPACE/dist/GPT-Swarm-LSPosed-0.6.1-alpha.apk"
+          cp "$APK" "$GITHUB_WORKSPACE/dist/GPT-Swarm-LSPosed-0.6.2-alpha.apk"
 
       - name: Upload standalone APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: GPT-Swarm-LSPosed-0.6.1-alpha-APK
-          path: dist/GPT-Swarm-LSPosed-0.6.1-alpha.apk
+          name: GPT-Swarm-LSPosed-0.6.2-alpha-APK
+          path: dist/GPT-Swarm-LSPosed-0.6.2-alpha.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -142,8 +142,8 @@ jobs:
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add dist/GPT-Swarm-LSPosed-0.6.1-alpha.apk
+          git add dist/GPT-Swarm-LSPosed-0.6.2-alpha.apk
           if ! git diff --cached --quiet; then
-            git commit -m 'Publish GPT Swarm LSPosed 0.6.1-alpha APK'
+            git commit -m 'Publish GPT Swarm LSPosed 0.6.2-alpha APK'
             git push origin HEAD:main
           fi
