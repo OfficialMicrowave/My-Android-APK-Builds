@@ -59,6 +59,28 @@ jobs:
           test -f "$RUNNER_TEMP/swarm-source/gpt-swarm-lsposed/app/src/main/java/org/officialmicrowave/gptswarm/ShizukuBridge.java"
           echo "PROJECT_DIR=$RUNNER_TEMP/swarm-source/gpt-swarm-lsposed" >> "$GITHUB_ENV"
 
+      - name: Patch Android JSON checked-exception compatibility
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/swarm-source/gpt-swarm-lsposed/app/src/main/java/org/officialmicrowave/gptswarm/SwarmStore.java" <<'PY'
+          from pathlib import Path
+          import sys
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          old1 = '        try {\n            put(s, "schema", 3);'
+          new1 = '        put(s, "schema", 3);'
+          old2 = '        } catch (JSONException ignored) { }\n        write(s);'
+          new2 = '        write(s);'
+          old3 = '    private static void append(JSONArray array, Object value) { try { array.put(value); } catch (JSONException ignored) { } }'
+          new3 = '    private static void append(JSONArray array, Object value) { array.put(value); }'
+          for old, new in ((old1,new1),(old2,new2),(old3,new3)):
+              if s.count(old) != 1:
+                  raise SystemExit(f'Expected exactly one occurrence of patch target, got {s.count(old)}: {old[:80]}')
+              s = s.replace(old, new, 1)
+          p.write_text(s)
+          print('Patched SwarmStore JSON compatibility')
+          PY
+
       - name: Run source integrity checks
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
